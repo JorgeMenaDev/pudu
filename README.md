@@ -162,6 +162,25 @@ Other scripts: `bun run typecheck`, `bun test`, `bun run build`, `bun run start`
 
 > If your terminal sets `ELECTRON_RUN_AS_NODE=1` (some editor terminals do), Electron starts as plain Node. Run `env -u ELECTRON_RUN_AS_NODE bun run dev` instead.
 
+## Agent CLI
+
+AI agents and scripts can record your camera and look at the result from the command line, straight from source. It is a proof of concept. It records the camera and the microphone only, never the screen, and only when you run `pudu record`. Takes go into the same `~/Movies/Pudu` library the app uses. It needs macOS and `ffmpeg` (`brew install ffmpeg`).
+
+```sh
+bun run pudu help                       # commands and options; `bun run pudu help record` for one
+bun run pudu devices                    # cameras and microphones, with their indexes
+bun run pudu record --camera 0 --mic 0 --duration 10 --countdown 3 --title "Standup"
+bun run pudu list
+bun run pudu inspect <id>               # metadata, codecs, duration
+bun run pudu frame <id> --at 4.5 --out /tmp/frame.jpg
+```
+
+Commands other than help print one JSON object, `{"ok": true, ...}` or `{"ok": false, "error": {"code", "message", "hint"}}`. Exit codes are 0 ok, 1 failed, 2 bad usage and 130 cancelled. While it records, `record` writes progress events to stderr as one JSON object per line. Ctrl+C cancels and deletes the partial file. Use `frame --force` to replace an existing frame after successful extraction.
+
+The camera and microphone must be named explicitly. Pudu resolves an index to the device name before the countdown, so unplugging a camera cannot shift capture to a display. Displays and ambiguous names (including names starting with digits) are refused. Add `--dry-run` to check the selection without starting a capture. macOS asks for Camera and Microphone access for the terminal app that runs the command.
+
+To try it without devices, or off a Mac, set `PUDU_CLI_SYNTHETIC=1`. ffmpeg then records a test pattern and a tone instead. `PUDU_E2E=1 bun test apps/desktop/src/cli/e2e.test.ts` runs that whole flow against the real ffmpeg.
+
 ## How it works
 
 Pudu follows the architecture of [T3 Code](https://github.com/pingdotgg/t3code): an Electron shell, one React renderer and a shared contracts package.
@@ -175,6 +194,7 @@ apps/desktop         Electron main process
   compress.ts          Share copies through macOS's built-in avconvert
   mediaProtocol.ts     pudu-media:// with byte ranges, so the player can seek
   preload.ts           The window.pudu bridge
+  cli/                 `bun run pudu`: the agent CLI (camera + mic through ffmpeg, into the same library)
 apps/web             React 19 + Vite + Tailwind 4; one bundle for every window (#/surface)
   surfaces/            Library, Launcher, Settings, Bubble, Controls, Countdown, Recorder (hidden)
   components/ui/       T3 Code's Base UI component kit

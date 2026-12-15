@@ -10,3 +10,4 @@ Loom-like screen + camera recorder for macOS. Bun workspaces: `packages/contract
 - Electron won't start if `ELECTRON_RUN_AS_NODE=1` is set (T3 Code terminals set it). Prefix commands with `env -u ELECTRON_RUN_AS_NODE`.
 - Bun's bundler bakes `__dirname` in at build time. Resolve app files from `app.getAppPath()`.
 - Signed builds use the hardened runtime: `apps/desktop/build/entitlements.mac.plist` must keep the camera and audio-input entitlements, or macOS silently blocks both with no prompt.
+- `bun run pudu` is a JSON CLI for agents (`apps/desktop/src/cli`). It records the camera and mic only, through ffmpeg, into the app's library, and it runs from source, outside Electron. `PUDU_CLI_SYNTHETIC=1` swaps the devices for a test pattern.
