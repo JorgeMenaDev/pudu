@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "dev": "bun apps/desktop/scripts/dev.ts",
+    "pudu": "bun apps/desktop/src/cli/pudu.ts",
     "build": "bun run --cwd apps/web build && bun run --cwd apps/desktop build",
     "start": "bun run build && bun run --cwd apps/desktop start",
     "dist": "bun run build && bun run --cwd apps/desktop dist",
