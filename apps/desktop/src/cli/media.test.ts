@@ -73,7 +73,7 @@ describe("captureArgs", () => {
 
   test("records the chosen camera and mic for a fixed time, never overwriting", () => {
     const args = captureArgs(base);
-    expect(args.join(" ")).toContain("-f avfoundation -framerate 30 -thread_queue_size 1024 -i 1:0");
+    expect(args.join(" ")).toContain("-f avfoundation -framerate 30 -thread_queue_size 1024 -i Studio Display Camera:MacBook Pro Microphone");
     expect(args.join(" ")).toContain("-t 5 -c:v h264_videotoolbox");
     expect(args.join(" ")).toContain("-c:a aac");
     expect(args.slice(-2)).toEqual(["-n", "/lib/.x.part.mp4"]);
@@ -82,7 +82,7 @@ describe("captureArgs", () => {
 
   test("leaves out the audio without a mic", () => {
     const args = captureArgs({ ...base, microphone: null, size: "1280x720" });
-    expect(args.join(" ")).toContain("-video_size 1280x720 -thread_queue_size 1024 -i 1:none");
+    expect(args.join(" ")).toContain("-video_size 1280x720 -thread_queue_size 1024 -i Studio Display Camera:none");
     expect(args).toContain("-an");
   });
 

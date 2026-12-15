@@ -2,15 +2,11 @@
 // The agent CLI, run from source: `bun run pudu <command>` at the repo root.
 // See `bun run pudu help`.
 import { spawnExec } from "./media.ts";
-import { EXIT, runCli } from "./run.ts";
+import { runCli } from "./run.ts";
 
 const controller = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    // A second Ctrl+C leaves at once, without waiting for ffmpeg to finish.
-    if (controller.signal.aborted) process.exit(EXIT.cancelled);
-    controller.abort();
-  });
+  process.on(signal, () => controller.abort());
 }
 
 process.exitCode = await runCli({

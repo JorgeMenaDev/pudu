@@ -175,9 +175,9 @@ bun run pudu inspect <id>               # metadata, codecs, duration
 bun run pudu frame <id> --at 4.5 --out /tmp/frame.jpg
 ```
 
-Every command prints one JSON object: `{"ok": true, ...}` or `{"ok": false, "error": {"code", "message", "hint"}}`. Exit codes are 0 ok, 1 failed, 2 bad usage and 130 cancelled. While it records, `record` writes progress events to stderr as one JSON object per line. Ctrl+C cancels and deletes the partial file. Nothing is ever overwritten.
+Commands other than help print one JSON object, `{"ok": true, ...}` or `{"ok": false, "error": {"code", "message", "hint"}}`. Exit codes are 0 ok, 1 failed, 2 bad usage and 130 cancelled. While it records, `record` writes progress events to stderr as one JSON object per line. Ctrl+C cancels and deletes the partial file. Use `frame --force` to replace an existing frame after successful extraction.
 
-The camera and microphone must be named explicitly. A display (`Capture screen N`) is refused as a camera. macOS asks for Camera and Microphone access for the terminal app that runs the command.
+The camera and microphone must be named explicitly. Pudu resolves an index to the device name before the countdown, so unplugging a camera cannot shift capture to a display. Displays and ambiguous names (including names starting with digits) are refused. Add `--dry-run` to check the selection without starting a capture. macOS asks for Camera and Microphone access for the terminal app that runs the command.
 
 To try it without devices, or off a Mac, set `PUDU_CLI_SYNTHETIC=1`. ffmpeg then records a test pattern and a tone instead. `PUDU_E2E=1 bun test apps/desktop/src/cli/e2e.test.ts` runs that whole flow against the real ffmpeg.
 

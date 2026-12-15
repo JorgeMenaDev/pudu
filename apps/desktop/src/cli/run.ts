@@ -361,6 +361,8 @@ class Cli {
     const camera = this.resolveCamera(devices, cameraChoice);
     const microphone = micChoice.toLowerCase() === "none" ? null : this.resolveMicrophone(devices, micChoice);
 
+    checkDeviceName(camera, devices.cameras);
+    if (microphone) checkDeviceName(microphone, devices.microphones);
     const createdAt = new Date();
     const id = newRecordingId(createdAt);
     const mimeType = microphone ? RECORDED_MIME.withAudio : RECORDED_MIME.silent;
@@ -426,11 +428,16 @@ class Cli {
       durationMs: probe.durationMs,
       width: probe.video.width,
       height: probe.video.height,
-      mimeType,
+      mimeType: probe.audio ? mimeType : RECORDED_MIME.silent,
       thumbnailJpeg,
     });
     if (title) await this.library.rename(id, title);
-    return { ...plan, recording: await this.find(id), media: probe };
+    const recording = await this.find(id);
+    if (microphone && !probe.audio) {
+      throw new CliError("no_audio", "Saved the video without sound. The microphone produced no audio track.",
+        "Check microphone access and the selected input before trying again.", recording);
+    }
+    return { ...plan, recording, media: probe };
   }
 
   private resolveCamera(devices: DeviceList, choice: string): Device {
@@ -519,9 +526,17 @@ class Cli {
     }
 
     const out = await this.frameOutput(values, id, atMs);
-    const result = await this.exec(this.tool("ffmpeg"), frameArgs(recording.path, atMs, out, width), { timeoutMs: 30_000 });
-    if (result.code !== 0 || !(await exists(out))) {
-      throw new CliError("frame_failed", `ffmpeg couldn't save the frame at ${atText}.`, "Try a slightly earlier --at.", logTail(result.stderr));
+    const staging = await fs.mkdtemp(path.join(path.dirname(out), ".pudu-frame-"));
+    const file = path.join(staging, "frame" + path.extname(out).toLowerCase());
+    try {
+      const result = await this.exec(this.tool("ffmpeg"), frameArgs(recording.path, atMs, file, width), { timeoutMs: 30_000 });
+      if (result.code !== 0 || !(await fs.stat(file).catch(() => null))?.size) {
+        throw new CliError("frame_failed", `ffmpeg couldn't save the frame at ${atText}.`, "Try a slightly earlier --at.", logTail(result.stderr));
+      }
+      if (values.force === true) await fs.rename(file, out);
+      else await fs.link(file, out);
+    } finally {
+      await fs.rm(staging, { recursive: true, force: true });
     }
     return { id, atMs, path: out };
   }
@@ -534,16 +549,15 @@ class Cli {
     }
     const out = path.resolve(outText);
     if (!/\.(jpe?g|png)$/i.test(out)) throw usage("bad_out", "--out must end in .jpg, .jpeg or .png.");
-    if (path.dirname(out) === path.resolve(this.dir)) {
+    const parent = path.dirname(out);
+    await fs.mkdir(parent, { recursive: true });
+    const [target, library] = await Promise.all([fs.stat(parent), fs.stat(this.dir)]);
+    if (target.dev === library.dev && target.ino === library.ino) {
       throw usage("bad_out", "Save frames outside the library folder, so they can't replace a recording's files.");
     }
-    if (await exists(out)) {
-      if (values.force !== true) {
-        throw usage("file_exists", `${out} already exists.`, "Pick another --out, or pass --force to replace it.");
-      }
-      await fs.rm(out);
+    if (values.force !== true && await exists(out)) {
+      throw usage("file_exists", `${out} already exists.`, "Pick another --out, or pass --force to replace it.");
     }
-    await fs.mkdir(path.dirname(out), { recursive: true });
     return out;
   }
 
@@ -578,6 +592,16 @@ class Cli {
     } catch {
       throw new CliError("probe_failed", `ffprobe couldn't read ${file}.`, "The file may be damaged or still being written.", logTail(result.stderr));
     }
+  }
+}
+
+// AVFoundation parses leading numbers as indexes and matches names by prefix.
+// Refuse ambiguous inputs rather than record a different device after a hotplug.
+function checkDeviceName({ name }: Device, choices: Device[]) {
+  if (/^(?:[+-]?\d|default|none|capture\s*screen)|:/i.test(name) ||
+      choices.filter((d) => d.name.startsWith(name)).length !== 1) {
+    throw usage("unsafe_device_name", `ffmpeg cannot safely select "${name}" by name.`,
+      "Choose a device with a unique, nonnumeric name.");
   }
 }
 

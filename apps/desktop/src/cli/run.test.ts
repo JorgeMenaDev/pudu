@@ -30,16 +30,18 @@ interface Call {
 
 let dir: string;
 let calls: Call[];
-let captureBehaviour: "ok" | "fail" | "abort-mid";
+let listing: string;
+let captureBehaviour: "ok" | "fail" | "abort-mid" | "no-audio";
 let controller: AbortController;
 let errLines: string[];
 
 const exec: Exec = async (command, args, options) => {
   calls.push({ command, args, options });
   const output = args.at(-1) ?? "";
-  if (args.includes("-list_devices")) return { code: 1, stdout: "", stderr: LISTING };
-  if (command.endsWith("ffprobe")) return { code: 0, stdout: PROBE, stderr: "" };
+  if (args.includes("-list_devices")) return { code: 1, stdout: "", stderr: listing };
+  if (command.endsWith("ffprobe")) return { code: 0, stdout: captureBehaviour === "no-audio" ? PROBE.replace("audio", "unknown") : PROBE, stderr: "" };
   if (args.includes("-frames:v")) {
+    if (captureBehaviour === "fail") return { code: 1, stdout: "", stderr: "Could not decode" };
     await fs.writeFile(output, "jpeg");
     return { code: 0, stdout: "", stderr: "" };
   }
@@ -71,6 +73,7 @@ const record = (...extra: string[]) => cli(["record", "--camera", "0", "--mic", 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "pudu-cli-"));
   calls = [];
+  listing = LISTING;
   captureBehaviour = "ok";
   controller = new AbortController();
   errLines = [];
@@ -160,6 +163,14 @@ describe("record", () => {
     expect(calls.every((call) => call.args.includes("-list_devices"))).toBe(true);
   });
 
+  test("refuses names ffmpeg could interpret as an index or a different device", async () => {
+    listing = LISTING.replace("FaceTime HD Camera", "4K camera");
+    expect((await record()).json.error.code).toBe("unsafe_device_name");
+    listing = LISTING.replace("AVFoundation audio devices:", "[2] FaceTime HD Camera 2\n[AVFoundation indev @ 0x1] AVFoundation audio devices:");
+    expect((await record()).json.error.code).toBe("unsafe_device_name");
+    expect(calls.every((call) => call.args.includes("-list_devices"))).toBe(true);
+  });
+
   test("names the devices it knows when one doesn't match", async () => {
     const camera = await cli(["record", "--camera", "Webcam", "--mic", "0", "--duration", "3"]);
     expect(camera.json.error).toMatchObject({ code: "camera_not_found", details: { cameras: [{ index: 0, name: "FaceTime HD Camera" }] } });
@@ -174,7 +185,7 @@ describe("record", () => {
     expect(json.media.audio).toMatchObject({ codec: "aac" });
 
     const capture = calls.find((call) => call.args.includes("avfoundation") && !call.args.includes("-list_devices"));
-    expect(capture?.args.join(" ")).toContain("-i 0:0");
+    expect(capture?.args.join(" ")).toContain("-i FaceTime HD Camera:MacBook Pro Microphone");
     expect(capture?.args.join(" ")).toContain("-t 3");
     expect(errLines.map((line) => JSON.parse(line).event)).toEqual(["countdown", "countdown", "recording", "saving"]);
 
@@ -182,6 +193,15 @@ describe("record", () => {
     expect(await libraryFiles()).toEqual([`${id}.jpg`, `${id}.json`, `${id}.mp4`]);
     const listed = await cli(["list"]);
     expect(listed.json).toMatchObject({ total: 1, recordings: [{ id, title: "Agent demo", path: json.recording.path }] });
+  });
+
+  test("reports missing mic audio but keeps the camera take", async () => {
+    captureBehaviour = "no-audio";
+    const { json } = await record();
+    expect(json.error.code).toBe("no_audio");
+    const saved = (await cli(["list"])).json.recordings;
+    expect(saved[0].mimeType).toBe("video/mp4;codecs=avc1");
+    expect(json.error.details.path).toBe(saved[0].path);
   });
 
   test("records without sound with --mic none", async () => {
@@ -300,6 +320,15 @@ describe("inspect and frame", () => {
     expect(json.error).toMatchObject({ code: "at_out_of_range", details: { durationMs: 3000 } });
   });
 
+  test("a failed replacement leaves the previous frame intact", async () => {
+    const out = path.join(dir, "keep.jpg");
+    await fs.writeFile(out, "mine");
+    captureBehaviour = "fail";
+    const { json } = await cli(["frame", id, "--at", "1", "--out", out, "--force"]);
+    expect(json.error.code).toBe("frame_failed");
+    expect(await fs.readFile(out, "utf8")).toBe("mine");
+  });
+
   test("never overwrites without --force, and never writes into the library", async () => {
     const out = path.join(dir, "frames", "f.png");
     await fs.mkdir(path.dirname(out));
@@ -313,5 +342,9 @@ describe("inspect and frame", () => {
 
     const intoLibrary = await cli(["frame", id, "--at", "1", "--out", path.join(dir, "lib", `${id}.jpg`)]);
     expect(intoLibrary.json.error.code).toBe("bad_out");
+    const alias = path.join(dir, "alias");
+    await fs.symlink(path.join(dir, "lib"), alias);
+    const viaAlias = await cli(["frame", id, "--at", "1", "--out", path.join(alias, `${id}.jpg`), "--force"]);
+    expect(viaAlias.json.error.code).toBe("bad_out");
   });
 });

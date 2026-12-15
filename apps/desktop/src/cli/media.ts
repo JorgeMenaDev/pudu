@@ -51,7 +51,7 @@ export const spawnExec: Exec = (command, args, options = {}) =>
     child.on("close", (code) => {
       timers.forEach(clearTimeout);
       options.signal?.removeEventListener("abort", stop);
-      resolve({ code, stdout, stderr });
+      resolve({ code: stopping ? null : code, stdout, stderr: stopping ? stderr + "\nProcess stopped before completion." : stderr });
     });
   });
 
@@ -169,8 +169,8 @@ export function captureArgs(options: CaptureOptions): string[] {
         "-framerate", String(options.fps),
         ...(options.size ? ["-video_size", options.size] : []),
         "-thread_queue_size", "1024",
-        // Indexes come from a device listing made just before, so they're current.
-        "-i", `${options.camera.index}:${options.microphone ? options.microphone.index : "none"}`,
+        // A disconnected camera can leave its index pointing at the screen.
+        "-i", `${options.camera.name}:${options.microphone?.name ?? "none"}`,
       ];
   // VideoToolbox is the hardware encoder every macOS ffmpeg build has;
   // allow_sw falls back to software where there's no hardware (VMs).
