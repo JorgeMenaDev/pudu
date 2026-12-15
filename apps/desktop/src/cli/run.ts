@@ -534,7 +534,14 @@ class Cli {
         throw new CliError("frame_failed", `ffmpeg couldn't save the frame at ${atText}.`, "Try a slightly earlier --at.", logTail(result.stderr));
       }
       if (values.force === true) await fs.rename(file, out);
-      else await fs.link(file, out);
+      else {
+        try {
+          await fs.copyFile(file, out, fs.constants.COPYFILE_EXCL);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          throw usage("file_exists", `${out} already exists.`, "Pick another --out, or pass --force to replace it.");
+        }
+      }
     } finally {
       await fs.rm(staging, { recursive: true, force: true });
     }
@@ -554,9 +561,6 @@ class Cli {
     const [target, library] = await Promise.all([fs.stat(parent), fs.stat(this.dir)]);
     if (target.dev === library.dev && target.ino === library.ino) {
       throw usage("bad_out", "Save frames outside the library folder, so they can't replace a recording's files.");
-    }
-    if (values.force !== true && await exists(out)) {
-      throw usage("file_exists", `${out} already exists.`, "Pick another --out, or pass --force to replace it.");
     }
     return out;
   }
@@ -599,6 +603,7 @@ class Cli {
 // Refuse ambiguous inputs rather than record a different device after a hotplug.
 function checkDeviceName({ name }: Device, choices: Device[]) {
   if (/^(?:[+-]?\d|default|none|capture\s*screen)|:/i.test(name) ||
+      "capturescreen".startsWith(name.toLowerCase().replace(/\s/g, "")) ||
       choices.filter((d) => d.name.startsWith(name)).length !== 1) {
     throw usage("unsafe_device_name", `ffmpeg cannot safely select "${name}" by name.`,
       "Choose a device with a unique, nonnumeric name.");

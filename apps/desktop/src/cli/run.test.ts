@@ -164,8 +164,10 @@ describe("record", () => {
   });
 
   test("refuses names ffmpeg could interpret as an index or a different device", async () => {
-    listing = LISTING.replace("FaceTime HD Camera", "4K camera");
-    expect((await record()).json.error.code).toBe("unsafe_device_name");
+    for (const name of ["4K camera", "Capture"]) {
+      listing = LISTING.replace("FaceTime HD Camera", name);
+      expect((await record()).json.error.code).toBe("unsafe_device_name");
+    }
     listing = LISTING.replace("AVFoundation audio devices:", "[2] FaceTime HD Camera 2\n[AVFoundation indev @ 0x1] AVFoundation audio devices:");
     expect((await record()).json.error.code).toBe("unsafe_device_name");
     expect(calls.every((call) => call.args.includes("-list_devices"))).toBe(true);
